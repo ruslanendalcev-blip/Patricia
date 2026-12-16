@@ -17,30 +17,32 @@ jobs:
 
       - name: Compile Patricia to WASM
         run: |
-          cd engine
-          NET_FILE=$(find . -name "*.nnue" | head -n 1)
-          CPP_FILES=$(find . -name "*.cpp")
-          echo "Found network: $NET_FILE"
-          echo "Found sources: $CPP_FILES"
+          cd engine/src
+          echo "=== Makefile content ==="
+          cat Makefile || true
+          echo "========================"
+          
+          NET_FILE="../nets/finarfin.nnue"
+          CPP_FILES=$(find . -maxdepth 2 -name "*.cpp")
           
           em++ -O3 -std=c++20 -msimd128 \
-            -DUSE_POPCNT -DNDEBUG -DNETWORK_NAME=\"$NET_FILE\" \
-            -I. -Isrc \
+            -DUSE_POPCNT -DNDEBUG \
+            -DEVALFILE=\"$NET_FILE\" \
+            -DNETWORK_NAME=\"$NET_FILE\" \
+            -I. -Ifathom/src \
             $CPP_FILES \
-            -o patricia.js \
+            -o ../../patricia.js \
             -s MODULARIZE=1 \
             -s EXPORT_NAME="Patricia" \
             -s ALLOW_MEMORY_GROWTH=1 \
             -s INITIAL_MEMORY=33554432 \
             -s MAXIMUM_MEMORY=134217728 \
-            -s ENVIRONMENT=web,worker \
-            --preload-file "$NET_FILE"
+            -s ENVIRONMENT=web,worker
 
       - name: Upload WASM Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: patricia-wasm
           path: |
-            engine/patricia.js
-            engine/patricia.wasm
-            engine/patricia.data
+            patricia.js
+            patricia.wasm
