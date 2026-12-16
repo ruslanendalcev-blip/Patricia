@@ -1,0 +1,43 @@
+name: Build Patricia WASM
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.56
+
+      - name: Compile Patricia to WASM
+        run: |
+          cd engine
+          NET_FILE=$(find . -maxdepth 2 -name "*.nnue" -o -name "*.bin" | head -n 1)
+          echo "Found network: $NET_FILE"
+          
+          em++ -O3 -std=c++20 -msimd128 \
+            -DUSE_POPCNT -DNDEBUG \
+            *.cpp \
+            -o patricia.js \
+            -s MODULARIZE=1 \
+            -s EXPORT_NAME="Patricia" \
+            -s ALLOW_MEMORY_GROWTH=1 \
+            -s INITIAL_MEMORY=33554432 \
+            -s MAXIMUM_MEMORY=134217728 \
+            -s ENVIRONMENT=web,worker \
+            --preload-file "$NET_FILE"
+
+      - name: Upload WASM Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: patricia-wasm
+          path: |
+            engine/patricia.js
+            engine/patricia.wasm
+            engine/patricia.data
