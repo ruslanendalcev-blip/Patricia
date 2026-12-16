@@ -18,12 +18,15 @@ jobs:
       - name: Compile Patricia to WASM
         run: |
           cd engine
-          NET_FILE=$(find . -maxdepth 2 -name "*.nnue" -o -name "*.bin" | head -n 1)
+          NET_FILE=$(find . -name "*.nnue" | head -n 1)
+          CPP_FILES=$(find . -name "*.cpp")
           echo "Found network: $NET_FILE"
+          echo "Found sources: $CPP_FILES"
           
           em++ -O3 -std=c++20 -msimd128 \
-            -DUSE_POPCNT -DNDEBUG \
-            *.cpp \
+            -DUSE_POPCNT -DNDEBUG -DNETWORK_NAME=\"$NET_FILE\" \
+            -I. -Isrc \
+            $CPP_FILES \
             -o patricia.js \
             -s MODULARIZE=1 \
             -s EXPORT_NAME="Patricia" \
