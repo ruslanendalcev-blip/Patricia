@@ -18,29 +18,21 @@ jobs:
       - name: Compile Patricia to WASM
         run: |
           cd engine
-          echo "=== Files in engine ==="
-          find . -maxdepth 3
-          echo "======================="
 
           # Конвертируем .nnue файлы в чистые C++ массивы без inline asm (incbin)
           python3 - << 'EOF'
           import glob, os, re
 
-          # Ищем все .nnue файлы
           nets = {}
           for path in glob.glob("**/*.nnue", recursive=True):
               nets[os.path.basename(path)] = path
-          print("Found nets:", nets)
 
-          # Находим файл с INCBIN / g_nnueData и заменяем на чистый C++ массив
           for src in glob.glob("src/**/*.*", recursive=True):
               if not src.endswith((".cpp", ".h", ".hpp")):
                   continue
               with open(src, "r", encoding="utf-8", errors="ignore") as f:
                   code = f.read()
               if "g_nnueData" in code or "INCBIN" in code:
-                  print("Patching incbin in:", src)
-                  # Генерируем заголовок с массивами нейросетей
                   header_lines = ["#pragma once", "#include <cstddef>", "#include <cstdint>"]
                   mapping = [
                       ("g_nnue", "fingolfin.nnue"),
@@ -58,21 +50,22 @@ jobs:
                   with open("src/embedded_nets.hpp", "w") as hf:
                       hf.write("\n".join(header_lines))
 
-                  # Убираем incbin.h и макросы INCBIN
                   code = re.sub(r'#include\s*["<].*incbin\.h[">]', '#include "embedded_nets.hpp"', code)
                   code = re.sub(r'INCBIN\s*\([^)]*\)\s*;?', '', code)
                   with open(src, "w", encoding="utf-8") as f:
                       f.write(code)
           EOF
 
-          CPP_FILES=$(find src -maxdepth 2 -name "*.cpp")
+          C_FILES=$(find src/fathom -name "*.c")
           em++ -O3 -std=c++20 -msimd128 \
             -DUSE_POPCNT -DNDEBUG \
             -Isrc -Isrc/fathom/src \
-            $CPP_FILES \
+            src/patricia.cpp $C_FILES \
             -o ../patricia.js \
             -s MODULARIZE=1 \
             -s EXPORT_NAME="Patricia" \
+            -s EXPORTED_FUNCTIONS='["_main"]' \
+            -s EXPORTED_RUNTIME_METHODS='["callMain"]' \
             -s ALLOW_MEMORY_GROWTH=1 \
             -s INITIAL_MEMORY=67108864 \
             -s MAXIMUM_MEMORY=268435456 \
