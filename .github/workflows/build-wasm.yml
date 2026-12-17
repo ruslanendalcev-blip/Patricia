@@ -17,26 +17,65 @@ jobs:
 
       - name: Compile Patricia to WASM
         run: |
-          cd engine/src
-          echo "=== Makefile content ==="
-          cat Makefile || true
-          echo "========================"
-          
-          NET_FILE="../nets/finarfin.nnue"
-          CPP_FILES=$(find . -maxdepth 2 -name "*.cpp")
-          
+          cd engine
+          echo "=== Files in engine ==="
+          find . -maxdepth 3
+          echo "======================="
+
+          # Конвертируем .nnue файлы в чистые C++ массивы без inline asm (incbin)
+          python3 - << 'EOF'
+          import glob, os, re
+
+          # Ищем все .nnue файлы
+          nets = {}
+          for path in glob.glob("**/*.nnue", recursive=True):
+              nets[os.path.basename(path)] = path
+          print("Found nets:", nets)
+
+          # Находим файл с INCBIN / g_nnueData и заменяем на чистый C++ массив
+          for src in glob.glob("src/**/*.*", recursive=True):
+              if not src.endswith((".cpp", ".h", ".hpp")):
+                  continue
+              with open(src, "r", encoding="utf-8", errors="ignore") as f:
+                  code = f.read()
+              if "g_nnueData" in code or "INCBIN" in code:
+                  print("Patching incbin in:", src)
+                  # Генерируем заголовок с массивами нейросетей
+                  header_lines = ["#pragma once", "#include <cstddef>", "#include <cstdint>"]
+                  mapping = [
+                      ("g_nnue", "fingolfin.nnue"),
+                      ("g_nnue2", "finarfin.nnue"),
+                      ("g_nnue3", "feanor.nnue"),
+                  ]
+                  for prefix, fname in mapping:
+                      fpath = nets.get(fname)
+                      if fpath and os.path.exists(fpath):
+                          data = open(fpath, "rb").read()
+                          arr = ",".join(str(b) for b in data)
+                          header_lines.append(f"alignas(64) inline const unsigned char {prefix}Data[] = {{{arr}}};")
+                          header_lines.append(f"inline const unsigned char* const {prefix}End = {prefix}Data + {len(data)};")
+                          header_lines.append(f"inline const unsigned int {prefix}Size = {len(data)};")
+                  with open("src/embedded_nets.hpp", "w") as hf:
+                      hf.write("\n".join(header_lines))
+
+                  # Убираем incbin.h и макросы INCBIN
+                  code = re.sub(r'#include\s*["<].*incbin\.h[">]', '#include "embedded_nets.hpp"', code)
+                  code = re.sub(r'INCBIN\s*\([^)]*\)\s*;?', '', code)
+                  with open(src, "w", encoding="utf-8") as f:
+                      f.write(code)
+          EOF
+
+          CPP_FILES=$(find src -maxdepth 2 -name "*.cpp")
           em++ -O3 -std=c++20 -msimd128 \
             -DUSE_POPCNT -DNDEBUG \
-            -DEVALFILE=\"$NET_FILE\" \
-            -DNETWORK_NAME=\"$NET_FILE\" \
-            -I. -Ifathom/src \
+            -Isrc -Isrc/fathom/src \
             $CPP_FILES \
-            -o ../../patricia.js \
+            -o ../patricia.js \
             -s MODULARIZE=1 \
             -s EXPORT_NAME="Patricia" \
             -s ALLOW_MEMORY_GROWTH=1 \
-            -s INITIAL_MEMORY=33554432 \
-            -s MAXIMUM_MEMORY=134217728 \
+            -s INITIAL_MEMORY=67108864 \
+            -s MAXIMUM_MEMORY=268435456 \
             -s ENVIRONMENT=web,worker
 
       - name: Upload WASM Artifacts
