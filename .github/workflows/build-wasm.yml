@@ -19,7 +19,6 @@ jobs:
         run: |
           cd engine
 
-          # Конвертируем .nnue файлы в чистые C++ массивы без inline asm (incbin)
           python3 - << 'EOF'
           import glob, os, re
 
@@ -56,11 +55,14 @@ jobs:
                       f.write(code)
           EOF
 
-          C_FILES=$(find src/fathom -name "*.c")
+          # Компилируем C-код Fathom отдельно через emcc
+          emcc -O3 -msimd128 -DUSE_POPCNT -DNDEBUG -Isrc/fathom/src -c src/fathom/src/tbprobe.c -o tbprobe.o
+
+          # Линкуем с основным движком через em++
           em++ -O3 -std=c++20 -msimd128 \
             -DUSE_POPCNT -DNDEBUG \
             -Isrc -Isrc/fathom/src \
-            src/patricia.cpp $C_FILES \
+            src/patricia.cpp tbprobe.o \
             -o ../patricia.js \
             -s MODULARIZE=1 \
             -s EXPORT_NAME="Patricia" \
